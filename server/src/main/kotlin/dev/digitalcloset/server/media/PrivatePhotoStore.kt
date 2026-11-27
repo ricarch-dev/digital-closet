@@ -5,6 +5,7 @@ internal data class SignedUpload(val url: String, val headers: Map<String, Strin
 internal data class PhotoMetadata(val contentType: String, val byteSize: Long)
 
 internal interface PrivatePhotoStore {
+    val configured: Boolean get() = true
     fun presignUpload(key: String, contentType: String, byteSize: Long): SignedUpload
     fun metadata(key: String): PhotoMetadata?
     fun presignRead(key: String): String
@@ -14,6 +15,7 @@ internal interface PrivatePhotoStore {
 internal class PhotoStorageUnavailable : IllegalStateException("Private photo storage is not configured")
 
 internal object UnavailablePhotoStore : PrivatePhotoStore {
+    override val configured: Boolean = false
     override fun presignUpload(key: String, contentType: String, byteSize: Long): SignedUpload =
         throw PhotoStorageUnavailable()
 

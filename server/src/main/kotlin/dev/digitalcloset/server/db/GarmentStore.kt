@@ -4,6 +4,7 @@ import dev.digitalcloset.contracts.CreateGarmentRequest
 import dev.digitalcloset.contracts.GarmentResponse
 import dev.digitalcloset.contracts.UpdateGarmentRequest
 import dev.digitalcloset.server.media.PhotoMetadata
+import dev.digitalcloset.server.media.SignedUpload
 import java.util.UUID
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -31,9 +32,16 @@ internal data class UploadRecord(
 internal data class StoredGarment(val garment: GarmentResponse, val objectKey: String)
 
 internal class GarmentStore(private val database: Database) {
-    fun createUpload(ownerId: String, contentType: String, byteSize: Long, expiresAt: Long): UploadRecord {
+    fun createUpload(
+        ownerId: String,
+        contentType: String,
+        byteSize: Long,
+        expiresAt: Long,
+        presign: (String) -> SignedUpload,
+    ): Pair<UploadRecord, SignedUpload> {
         val id = UUID.randomUUID().toString()
         val key = "photos/$ownerId/${UUID.randomUUID()}"
+        val signed = presign(key)
         transaction(database) {
             MediaUploads.insert {
                 it[MediaUploads.id] = id
@@ -46,7 +54,7 @@ internal class GarmentStore(private val database: Database) {
                 it[createdAt] = System.currentTimeMillis()
             }
         }
-        return UploadRecord(id, key, contentType, byteSize, "pending", expiresAt)
+        return UploadRecord(id, key, contentType, byteSize, "pending", expiresAt) to signed
     }
 
     fun upload(ownerId: String, id: String): UploadRecord? = transaction(database) {

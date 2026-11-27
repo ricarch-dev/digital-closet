@@ -17,10 +17,9 @@ import io.ktor.server.routing.route
 import java.time.Duration
 
 private val urlLifetime = Duration.ofMinutes(5)
-private val allowedTypes = setOf("image/jpeg", "image/png", "image/webp")
-private const val MAX_PHOTO_BYTES = 10L * 1024 * 1024
+private class PhotoSigningFailure(cause: Exception) : RuntimeException(cause)
 
-internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore) {
+internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore, policy: PhotoUploadPolicy) {
     route("/api/v1/media") {
         post("/upload-url") {
             val ownerId = call.authenticatedUserId()
@@ -28,14 +27,35 @@ internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore) {
                 call.respond(HttpStatusCode.Unauthorized, ApiError("unauthorized", "Authentication is required"))
                 return@post
             }
+            if (!photos.configured) {
+                call.respond(
+                    HttpStatusCode.ServiceUnavailable,
+                    ApiError("photo_storage_unavailable", "Private photo storage is not configured"),
+                )
+                return@post
+            }
             val request = call.receive<RequestUploadUrl>()
-            if (request.contentType !in allowedTypes || request.byteSize !in 1..MAX_PHOTO_BYTES) {
+            if (!policy.accepts(request.contentType, request.byteSize)) {
                 call.respond(HttpStatusCode.BadRequest, ApiError("invalid_photo", "Unsupported image type or size"))
                 return@post
             }
             val expiresAt = System.currentTimeMillis() + urlLifetime.toMillis()
-            val upload = store.createUpload(ownerId, request.contentType, request.byteSize, expiresAt)
-            val signed = photos.presignUpload(upload.objectKey, request.contentType, request.byteSize)
+            val (upload, signed) = try {
+                store.createUpload(ownerId, request.contentType, request.byteSize, expiresAt) { key ->
+                    try {
+                        photos.presignUpload(key, request.contentType, request.byteSize)
+                    } catch (failure: Exception) {
+                        throw PhotoSigningFailure(failure)
+                    }
+                }
+            } catch (failure: PhotoSigningFailure) {
+                // Signing can fail before any record exists; do not expose provider details.
+                call.respond(
+                    HttpStatusCode.ServiceUnavailable,
+                    ApiError("photo_storage_unavailable", "Private photo storage is unavailable"),
+                )
+                return@post
+            }
             call.respond(
                 HttpStatusCode.Created,
                 UploadUrlResponse(upload.id, signed.url, signed.headers, expiresAt),

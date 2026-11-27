@@ -9,6 +9,9 @@ import dev.digitalcloset.server.db.ClosetDatabase
 import dev.digitalcloset.server.db.GarmentStore
 import dev.digitalcloset.server.garments.garmentRoutes
 import dev.digitalcloset.server.media.PrivatePhotoStore
+import dev.digitalcloset.server.media.PhotoUploadPolicy
+import dev.digitalcloset.server.media.S3PhotoConfig
+import dev.digitalcloset.server.media.S3PrivatePhotoStore
 import dev.digitalcloset.server.media.UnavailablePhotoStore
 import dev.digitalcloset.server.media.mediaRoutes
 import dev.digitalcloset.server.media.PhotoStorageUnavailable
@@ -33,12 +36,20 @@ import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
 
 fun main() {
-    val port = serverPort(System.getenv("PORT"))
-    val settings = ServerSettings.fromEnvironment()
+    val environment = System.getenv()
+    val port = serverPort(environment["PORT"])
+    val settings = ServerSettings.fromEnvironment(environment)
+    val photoConfig = S3PhotoConfig.fromEnvironment(environment)
+    val policy = PhotoUploadPolicy.fromEnvironment(environment)
     val database = ClosetDatabase.open(settings.databasePath)
-    embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        module(settings, database)
-    }.start(wait = true)
+    val photos = photoConfig?.let(::S3PrivatePhotoStore) ?: UnavailablePhotoStore
+    try {
+        embeddedServer(Netty, port = port, host = "127.0.0.1") {
+            module(settings, database, photos, policy)
+        }.start(wait = true)
+    } finally {
+        (photos as? AutoCloseable)?.close()
+    }
 }
 
 internal fun serverPort(configured: String?): Int {
@@ -53,10 +64,19 @@ fun Application.module() {
 }
 
 internal fun Application.module(settings: ServerSettings, database: ClosetDatabase) {
-    module(settings, database, UnavailablePhotoStore)
+    module(settings, database, UnavailablePhotoStore, PhotoUploadPolicy())
 }
 
 internal fun Application.module(settings: ServerSettings, database: ClosetDatabase, photos: PrivatePhotoStore) {
+    module(settings, database, photos, PhotoUploadPolicy())
+}
+
+internal fun Application.module(
+    settings: ServerSettings,
+    database: ClosetDatabase,
+    photos: PrivatePhotoStore,
+    policy: PhotoUploadPolicy,
+) {
     val store = AuthStore(database.exposedDatabase)
     val sessions = AuthService(store, settings)
     val garments = GarmentStore(database.exposedDatabase)
@@ -98,7 +118,7 @@ internal fun Application.module(settings: ServerSettings, database: ClosetDataba
         authRoutes(sessions)
         authenticate("auth-jwt") {
             profileRoutes(store)
-            mediaRoutes(garments, photos)
+            mediaRoutes(garments, photos, policy)
             garmentRoutes(garments, photos)
         }
     }

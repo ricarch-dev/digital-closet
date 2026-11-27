@@ -68,7 +68,49 @@ refresh tokens expire after 30 days. Keep the database on the server: SQLite
 is not part of the mobile client. These routes are local MVP functionality,
 not a deployed API.
 
+### Private photos and garments (local API)
+
+Photos are stored outside SQLite in a **private S3-compatible bucket**. Configure
+`PHOTO_S3_ENDPOINT`, `PHOTO_S3_BUCKET`, `PHOTO_S3_REGION`, `PHOTO_S3_ACCESS_KEY`
+and `PHOTO_S3_SECRET_KEY` together in the server process environment. The
+endpoint must be HTTPS, except that `http://localhost` and `http://127.0.0.1`
+are allowed for local development. The server never reads credentials from the
+AWS default provider chain. Without explicit photo storage configuration,
+authenticated photo uploads return `503`; no bucket is contacted.
+
+`PHOTO_MAX_BYTES` defaults to 10485760. `PHOTO_ALLOWED_TYPES` defaults to
+`image/jpeg,image/png,image/webp`; these variables restrict issued upload
+requests. Configure the private bucket to reject disallowed objects as well:
+the API checks actual content type and byte count using an object HEAD before
+confirming a photo, but cannot prevent storage consumption by a holder of an
+issued URL. Credentials must stay outside the repository. The server does not
+load `.env` files.
+
+- `POST /api/v1/media/upload-url` accepts `contentType` and `byteSize` and
+  returns a five-minute signed PUT URL, required request headers and an opaque
+  upload ID. Upload the image with those headers directly to private storage.
+- `POST /api/v1/media/{id}/confirm` verifies the object's actual size and MIME
+  type. A missing or mismatched upload returns `409` without creating a garment.
+- `POST /api/v1/garments` accepts a confirmed `uploadId`, category, color, tags,
+  season and notes. The API derives ownership from the access token; clients
+  cannot supply an owner or object key.
+- `GET /api/v1/garments` lists only the caller's garments. Optional `category`,
+  `color` and `tag` query parameters filter results. `GET /{id}`, `PATCH /{id}`
+  and `DELETE /{id}` under `/api/v1/garments` also require ownership.
+  `PATCH` can set `status` to `active`, `unavailable` or `archived`; deletion
+  removes the private object before deleting the garment record, so a storage
+  failure leaves the record available for a retry.
+- `GET /api/v1/media/{id}/read-url` issues a five-minute signed GET URL only
+  for the photo owner after confirmation. Signed URLs are bearer capabilities:
+  do not log or share them. Clean up abandoned uploads in storage with a
+  bucket lifecycle policy; an upload never referenced by a garment is not
+  automatically removed in this local slice.
+
+The V2 SQLite migration adds owner-scoped media and garment metadata without
+storing image bytes. A private bucket, backup plan and live provider are
+deployment responsibilities, not configured by these local tests.
+
 ## Next milestone
 
-Continue with private image storage and real garment registration. Do not treat
-demo state as durable.
+Connect the mobile client to these local API routes and replace the demo
+garments. Do not treat demo state as durable.
