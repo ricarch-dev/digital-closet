@@ -32,7 +32,7 @@ class ClosetDatabaseMigrationTest {
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT version FROM schema_migrations ORDER BY version").use { rows ->
                     val versions = buildList { while (rows.next()) add(rows.getInt(1)) }
-                    assertEquals(listOf(1, 2), versions)
+                    assertEquals(listOf(1, 2, 3), versions)
                 }
                 statement.executeQuery(
                     "SELECT normalized_email FROM users WHERE id = 'existing'",

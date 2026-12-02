@@ -110,6 +110,29 @@ The V2 SQLite migration adds owner-scoped media and garment metadata without
 storing image bytes. A private bucket, backup plan and live provider are
 deployment responsibilities, not configured by these local tests.
 
+### Outfit recommendations (local API)
+
+All `/api/v1/outfits` routes require an access token and use its owner identity:
+
+- `POST /generate` accepts `{"limit":5}` (1–20) and returns ranked outfits,
+  missing items, and a brief explanation when no complete combination exists.
+- `GET /{id}` reads an outfit; `POST /{id}/replace-item` accepts
+  `{"garmentId":"...","replacementId":"..."}` and checks the replacement's
+  category, availability, and owner before updating the combination.
+- `POST /{id}/save` marks a generated outfit as saved; `GET /saved` lists saved
+  and worn outfits. `POST /{id}/feedback` accepts `{"signal":"LIKE"}`,
+  `DISLIKE`, `WORN`, or `NEVER_SUGGEST_AGAIN`; an optional `garmentId` targets a
+  piece in the outfit. No-repeat excludes the exact recorded combination, not
+  its constituent garments in other combinations.
+
+The V3 SQLite migration stores outfits, their owner-scoped garment references
+and feedback. Generation persists the returned candidates; repeated calls
+create new records. Occasion and style filters currently return `400` rather
+than pretending to filter: garment metadata for those dimensions is still
+pending. Deleting a garment also removes outfits containing it and their
+feedback in the garment's database transaction. The local tests do not prove
+a live photo bucket is private.
+
 ## Next milestone
 
 Connect the mobile client to these local API routes and replace the demo

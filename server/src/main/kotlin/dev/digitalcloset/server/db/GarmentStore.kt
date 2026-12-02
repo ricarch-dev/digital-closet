@@ -158,6 +158,14 @@ internal class GarmentStore(private val database: Database) {
         val garment = Garments.selectAll().where {
             (Garments.ownerId eq ownerId) and (Garments.id eq id)
         }.singleOrNull() ?: return@transaction false
+        // Outfits containing this garment cannot remain complete. Delete them first;
+        // their items and feedback cascade in the same transaction as the garment.
+        val affectedOutfitIds = OutfitItems.selectAll().where {
+            (OutfitItems.ownerId eq ownerId) and (OutfitItems.garmentId eq id)
+        }.map { it[OutfitItems.outfitId] }
+        affectedOutfitIds.forEach { outfitId ->
+            Outfits.deleteWhere { (Outfits.ownerId eq ownerId) and (Outfits.id eq outfitId) }
+        }
         Garments.deleteWhere { (Garments.ownerId eq ownerId) and (Garments.id eq id) }
         MediaUploads.deleteWhere {
             (MediaUploads.ownerId eq ownerId) and (MediaUploads.id eq garment[Garments.photoUploadId])
