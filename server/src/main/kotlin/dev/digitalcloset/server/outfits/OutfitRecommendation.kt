@@ -353,4 +353,4 @@ private fun matchesFilters(garment: RecommendationGarment, occasion: String?, st
         (style == null || garment.styles.matches(style))
 
 private fun Set<String>.matches(requested: String): Boolean =
-    isEmpty() || any { it.equals(requested, ignoreCase = true) }
+    any { it.equals(requested, ignoreCase = true) }

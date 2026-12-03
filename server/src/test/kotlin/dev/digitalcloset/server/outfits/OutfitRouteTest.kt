@@ -3,6 +3,7 @@ package dev.digitalcloset.server.outfits
 import dev.digitalcloset.server.module
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -49,13 +50,15 @@ class OutfitRouteTest {
         }
         val owner = register("outfit-owner@example.com")
         val other = register("outfit-other@example.com")
+        val invalidLimit = client.post("/api/v1/outfits/generate") {
+            header(HttpHeaders.Authorization, "Bearer $owner")
+            contentType(ContentType.Application.Json)
+            setBody("""{"limit":0}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, invalidLimit.status)
         assertEquals(
-            HttpStatusCode.BadRequest,
-            client.post("/api/v1/outfits/generate") {
-                header(HttpHeaders.Authorization, "Bearer $owner")
-                contentType(ContentType.Application.Json)
-                setBody("""{"occasion":"work"}""")
-            }.status,
+            """{"code":"unsupported_filter","message":"Occasion and style filters are not available until garment metadata is supported"}""",
+            invalidLimit.bodyAsText(),
         )
         DriverManager.getConnection("jdbc:sqlite:$path").use { connection ->
             connection.createStatement().use { statement ->
@@ -83,10 +86,12 @@ class OutfitRouteTest {
                         """
                         INSERT INTO garments(id, owner_id, photo_upload_id, photo_key, category,
                                              color, tags, season, notes, status, available,
-                                             created_at, updated_at)
+                                             created_at, updated_at, name, occasions, styles)
                         VALUES ('$id', '$userId', 'media-$id', 'photos/$userId/$id',
                                 '$category', 'navy', '["minimal"]', 'all', '',
-                                'active', 1, 1, 1)
+                                'active', 1, 1, 1, '$id',
+                                '${if (id == "top-b") "[\"casual\"]" else "[\"formal\"]"}',
+                                '${if (id == "top-b") "[\"sport\"]" else "[\"classic\"]"}')
                         """.trimIndent(),
                     )
                 }
@@ -109,6 +114,36 @@ class OutfitRouteTest {
         val outfits = Json.parseToJsonElement(generated.bodyAsText()).jsonObject
             .getValue("outfits").jsonArray
         assertEquals(2, outfits.size)
+        suspend fun filtered() = client.post("/api/v1/outfits/generate") {
+            header(HttpHeaders.Authorization, "Bearer $owner")
+            contentType(ContentType.Application.Json)
+            setBody("""{"occasion":"formal","style":"classic","limit":10}""")
+        }
+        val initiallyFiltered = filtered()
+        assertEquals(HttpStatusCode.OK, initiallyFiltered.status)
+        assertEquals(listOf("bottom,top-a"),
+            Json.parseToJsonElement(initiallyFiltered.bodyAsText()).jsonObject.getValue("outfits").jsonArray
+                .map { it.jsonObject.getValue("comboSignature").jsonPrimitive.content })
+        val edited = client.patch("/api/v1/garments/top-b") {
+            header(HttpHeaders.Authorization, "Bearer $owner")
+            contentType(ContentType.Application.Json)
+            setBody("""{"occasions":["formal"],"styles":["classic"],"name":"Evening top"}""")
+        }
+        assertEquals(HttpStatusCode.OK, edited.status)
+        assertEquals("Evening top",
+            Json.parseToJsonElement(edited.bodyAsText()).jsonObject.getValue("name").jsonPrimitive.content)
+        val styledGarments = client.get("/api/v1/garments?style=classic") {
+            header(HttpHeaders.Authorization, "Bearer $owner")
+        }
+        assertEquals(HttpStatusCode.OK, styledGarments.status)
+        assertEquals(3, Json.parseToJsonElement(styledGarments.bodyAsText()).jsonArray.size)
+        val otherStyle = client.get("/api/v1/garments?style=sport") {
+            header(HttpHeaders.Authorization, "Bearer $owner")
+        }
+        assertEquals(HttpStatusCode.OK, otherStyle.status)
+        assertTrue(Json.parseToJsonElement(otherStyle.bodyAsText()).jsonArray.isEmpty())
+        assertEquals(2,
+            Json.parseToJsonElement(filtered().bodyAsText()).jsonObject.getValue("outfits").jsonArray.size)
         val first = outfits.first().jsonObject
         val id = first.getValue("id").jsonPrimitive.content
         val signature = first.getValue("comboSignature").jsonPrimitive.content

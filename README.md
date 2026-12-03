@@ -92,12 +92,14 @@ load `.env` files.
 - `POST /api/v1/media/{id}/confirm` verifies the object's actual size and MIME
   type. A missing or mismatched upload returns `409` without creating a garment.
 - `POST /api/v1/garments` accepts a confirmed `uploadId`, category, color, tags,
-  season and notes. The API derives ownership from the access token; clients
+  season and notes, plus optional name, occasions and styles. The `outerwear`
+  category is supported. The API derives ownership from the access token; clients
   cannot supply an owner or object key.
 - `GET /api/v1/garments` lists only the caller's garments. Optional `category`,
-  `color` and `tag` query parameters filter results. `GET /{id}`, `PATCH /{id}`
+  `color`, `tag` and `style` query parameters filter results. `GET /{id}`, `PATCH /{id}`
   and `DELETE /{id}` under `/api/v1/garments` also require ownership.
-  `PATCH` can set `status` to `active`, `unavailable` or `archived`; deletion
+  `PATCH` can edit name, occasions and styles and set `status` to `active`,
+  `unavailable` or `archived`; deletion
   removes the private object before deleting the garment record, so a storage
   failure leaves the record available for a retry.
 - `GET /api/v1/media/{id}/read-url` issues a five-minute signed GET URL only
@@ -127,9 +129,10 @@ All `/api/v1/outfits` routes require an access token and use its owner identity:
 
 The V3 SQLite migration stores outfits, their owner-scoped garment references
 and feedback. Generation persists the returned candidates; repeated calls
-create new records. Occasion and style filters currently return `400` rather
-than pretending to filter: garment metadata for those dimensions is still
-pending. Deleting a garment also removes outfits containing it and their
+create new records. V4 adds garment name, occasions and styles, defaulting to
+empty metadata for existing garments. Requested occasion or style filters only
+match explicitly tagged garments; missing metadata does not claim a match.
+Invalid filters or limits return `400`. Deleting a garment also removes outfits containing it and their
 feedback in the garment's database transaction. The local tests do not prove
 a live photo bucket is private.
 

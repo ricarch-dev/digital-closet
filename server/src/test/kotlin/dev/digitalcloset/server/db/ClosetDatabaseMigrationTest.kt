@@ -14,6 +14,56 @@ class ClosetDatabaseMigrationTest {
     lateinit var directory: Path
 
     @Test
+    fun upgradingV3GarmentsRetainsExistingValuesAndDefaultsNewMetadata() {
+        val path = directory.resolve("v3-upgrade.sqlite")
+        DriverManager.getConnection("jdbc:sqlite:$path").use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)")
+                for ((version, resource) in listOf(
+                    "/db/migration/V1__auth_profile.sql",
+                    "/db/migration/V2__media_garments.sql",
+                    "/db/migration/V3__outfits_feedback.sql",
+                ).withIndex()) {
+                    val sql = checkNotNull(javaClass.getResource(resource)).readText()
+                    sql.split(';').map(String::trim).filter(String::isNotEmpty).forEach(statement::execute)
+                    statement.executeUpdate("INSERT INTO schema_migrations VALUES (${version + 1}, 1)")
+                }
+                statement.executeUpdate(
+                    """INSERT INTO users(id, normalized_email, password_hash, password_salt,
+                        password_iterations, status, created_at)
+                       VALUES ('alice', 'alice@example.com', 'hash', 'salt', 600000, 'active', 1)""",
+                )
+                statement.executeUpdate(
+                    """INSERT INTO media_uploads(id, owner_id, object_key, mime_type, byte_size,
+                        status, expires_at, created_at)
+                       VALUES ('upload', 'alice', 'photos/alice/one', 'image/jpeg', 128, 'attached', 1000, 1)""",
+                )
+                statement.executeUpdate(
+                    """INSERT INTO garments(id, owner_id, photo_upload_id, photo_key, category,
+                        color, tags, season, notes, status, available, created_at, updated_at)
+                       VALUES ('old', 'alice', 'upload', 'photos/alice/one', 'top',
+                        'navy', '["minimal"]', 'all', 'keep me', 'active', 1, 1, 1)""",
+                )
+            }
+        }
+        ClosetDatabase.open(path.toString())
+        DriverManager.getConnection("jdbc:sqlite:$path").use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeQuery(
+                    "SELECT notes, tags, name, occasions, styles FROM garments WHERE id = 'old'",
+                ).use { rows ->
+                    check(rows.next())
+                    assertEquals("keep me", rows.getString("notes"))
+                    assertEquals("[\"minimal\"]", rows.getString("tags"))
+                    assertEquals("", rows.getString("name"))
+                    assertEquals("[]", rows.getString("occasions"))
+                    assertEquals("[]", rows.getString("styles"))
+                }
+            }
+        }
+    }
+
+    @Test
     fun openingExistingAuthDatabaseAddsOwnerScopedPhotoAndGarmentTables() {
         val path = directory.resolve("upgrade.sqlite")
         val url = "jdbc:sqlite:$path"
@@ -32,7 +82,7 @@ class ClosetDatabaseMigrationTest {
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT version FROM schema_migrations ORDER BY version").use { rows ->
                     val versions = buildList { while (rows.next()) add(rows.getInt(1)) }
-                    assertEquals(listOf(1, 2, 3), versions)
+                    assertEquals(listOf(1, 2, 3, 4), versions)
                 }
                 statement.executeQuery(
                     "SELECT normalized_email FROM users WHERE id = 'existing'",

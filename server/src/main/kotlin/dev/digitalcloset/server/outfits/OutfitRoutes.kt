@@ -21,25 +21,35 @@ internal fun Route.outfitRoutes(garments: GarmentStore, outfits: OutfitStore) {
         post("/generate") {
             val owner = call.authenticatedUserId()!!
             val request = call.receive<GenerateOutfitsRequest>()
-            if (request.limit !in 1..20 || request.occasion != null || request.style != null) {
+            if (request.limit !in 1..20) {
                 call.respond(HttpStatusCode.BadRequest,
                     ApiError("unsupported_filter", "Occasion and style filters are not available until garment metadata is supported"))
+                return@post
+            }
+            if (request.occasion?.isBlank() == true || request.style?.isBlank() == true ||
+                request.occasion?.length?.let { it > 60 } == true ||
+                request.style?.length?.let { it > 60 } == true) {
+                call.respond(HttpStatusCode.BadRequest,
+                    ApiError("invalid_filter", "Outfit filters or limit are invalid"))
                 return@post
             }
             val history = outfits.history(owner)
             val generated = recommendOutfits(OutfitRecommendationRequest(
                 garments = garments.garments(owner, null, null, null).map {
                     RecommendationGarment(it.id, it.category, it.color, it.tags.toSet(),
+                        occasions = it.occasions.toSet(), styles = it.styles.toSet(),
                         status = it.status, available = it.available)
                 },
                 feedback = history.feedback,
+                occasion = request.occasion,
+                style = request.style,
                 savedOutfits = history.saved,
                 wornOutfits = history.worn,
                 recentlyWornGarmentIds = history.recentlyWorn,
                 limit = request.limit,
             ))
             call.respond(GenerateOutfitsResponse(
-                outfits.saveGenerated(owner, null, null, generated.outfits),
+                outfits.saveGenerated(owner, request.occasion, request.style, generated.outfits),
                 generated.missingItems,
                 generated.explanation,
             ))
@@ -68,9 +78,11 @@ internal fun Route.outfitRoutes(garments: GarmentStore, outfits: OutfitStore) {
             val available = garments.garments(owner, null, null, null).associateBy { it.id }
             val previous = current.garmentIds.mapNotNull { available[it] }
                 .map { RecommendationGarment(it.id, it.category, it.color, it.tags.toSet(),
+                    occasions = it.occasions.toSet(), styles = it.styles.toSet(),
                     status = it.status, available = it.available) }
             val replacement = available[request.replacementId]?.let {
                 RecommendationGarment(it.id, it.category, it.color, it.tags.toSet(),
+                    occasions = it.occasions.toSet(), styles = it.styles.toSet(),
                     status = it.status, available = it.available)
             }
             val next = replacement?.let {
