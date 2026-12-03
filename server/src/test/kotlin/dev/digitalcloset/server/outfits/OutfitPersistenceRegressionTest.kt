@@ -39,6 +39,18 @@ class OutfitPersistenceRegressionTest {
                             'navy', '[]', 'all', '', 'active', 1, 1, 1)""",
                     )
                 }
+                statement.executeUpdate(
+                    """INSERT INTO media_uploads(id, owner_id, object_key, mime_type, byte_size,
+                        status, expires_at, created_at)
+                       VALUES ('m-spare', 'alice', 'photo-spare', 'image/jpeg', 128,
+                        'attached', 9999999999999, 1)""",
+                )
+                statement.executeUpdate(
+                    """INSERT INTO garments(id, owner_id, photo_upload_id, photo_key, category,
+                        color, tags, season, notes, status, available, created_at, updated_at)
+                       VALUES ('g-spare', 'alice', 'm-spare', 'photo-spare', 'one_piece',
+                        'navy', '[]', 'all', '', 'active', 1, 1, 1)""",
+                )
             }
         }
         val outfits = OutfitStore(database.exposedDatabase)
@@ -50,8 +62,16 @@ class OutfitPersistenceRegressionTest {
         ).single()
         val mine = generate("alice")
         val theirs = generate("bob")
+        val replaced = generate("alice")
+        outfits.feedback("alice", replaced.id, FeedbackSignal.LIKE, "g-alice")
+        assertEquals(
+            listOf("g-spare"),
+            outfits.replace("alice", replaced.id, replaced.comboSignature, listOf("g-spare"))?.garmentIds,
+        )
         assertTrue(GarmentStore(database.exposedDatabase).deleteGarment("alice", "g-alice"))
         assertNull(outfits.find("alice", mine.id))
+        assertEquals(listOf("g-spare"), outfits.find("alice", replaced.id)?.garmentIds)
+        assertTrue(outfits.history("alice").feedback.isEmpty())
         assertEquals(theirs, outfits.find("bob", theirs.id))
     }
 }

@@ -184,7 +184,7 @@ internal object OutfitItems : Table("outfit_items") {
     override val primaryKey = PrimaryKey(outfitId, position)
 }
 
-private object OutfitFeedbackRows : Table("outfit_feedback") {
+internal object OutfitFeedbackRows : Table("outfit_feedback") {
     val id = varchar("id", 36)
     val ownerId = varchar("owner_id", 36)
     val outfitId = varchar("outfit_id", 36)

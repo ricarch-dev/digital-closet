@@ -166,6 +166,11 @@ internal class GarmentStore(private val database: Database) {
         affectedOutfitIds.forEach { outfitId ->
             Outfits.deleteWhere { (Outfits.ownerId eq ownerId) and (Outfits.id eq outfitId) }
         }
+        // Feedback on a formerly included item can outlive a replacement; it
+        // must not prevent deleting that item or leave a dangling preference.
+        OutfitFeedbackRows.deleteWhere {
+            (OutfitFeedbackRows.ownerId eq ownerId) and (OutfitFeedbackRows.garmentId eq id)
+        }
         Garments.deleteWhere { (Garments.ownerId eq ownerId) and (Garments.id eq id) }
         MediaUploads.deleteWhere {
             (MediaUploads.ownerId eq ownerId) and (MediaUploads.id eq garment[Garments.photoUploadId])
