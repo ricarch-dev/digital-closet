@@ -15,6 +15,7 @@ internal class ClosetDatabase private constructor(
             2 to "/db/migration/V2__media_garments.sql",
             3 to "/db/migration/V3__outfits_feedback.sql",
             4 to "/db/migration/V4__garment_recommendation_metadata.sql",
+            5 to "/db/migration/V5__wishlist_items.sql",
         )
 
         fun open(path: String): ClosetDatabase {

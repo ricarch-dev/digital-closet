@@ -8,6 +8,8 @@ import dev.digitalcloset.server.db.AuthStore
 import dev.digitalcloset.server.db.ClosetDatabase
 import dev.digitalcloset.server.db.GarmentStore
 import dev.digitalcloset.server.garments.garmentRoutes
+import dev.digitalcloset.server.db.WishlistStore
+import dev.digitalcloset.server.wishlist.wishlistRoutes
 import dev.digitalcloset.server.outfits.outfitRoutes
 import dev.digitalcloset.server.media.PrivatePhotoStore
 import dev.digitalcloset.server.media.PhotoUploadPolicy
@@ -82,6 +84,7 @@ internal fun Application.module(
     val sessions = AuthService(store, settings)
     val garments = GarmentStore(database.exposedDatabase)
     val outfits = dev.digitalcloset.server.db.OutfitStore(database.exposedDatabase)
+    val wishlist = WishlistStore(database.exposedDatabase)
 
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = false })
@@ -123,6 +126,7 @@ internal fun Application.module(
             mediaRoutes(garments, photos, policy)
             garmentRoutes(garments, photos)
             outfitRoutes(garments, outfits)
+            wishlistRoutes(wishlist)
         }
     }
 }

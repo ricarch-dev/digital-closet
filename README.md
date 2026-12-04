@@ -136,6 +136,16 @@ Invalid filters or limits return `400`. Deleting a garment also removes outfits 
 feedback in the garment's database transaction. The local tests do not prove
 a live photo bucket is private.
 
+### Wishlist ideas (local API)
+
+The authenticated `/api/v1/wishlist-items` routes use the caller's account:
+`GET /` lists ideas; `POST /` creates one with exactly one of `category` or
+`piece` and a `reason`; `PATCH /{id}` updates the reason or status (`pending`,
+`added`, `discarded`); and `DELETE /{id}` removes an idea. Other accounts
+cannot read or edit these records. The V5 SQLite migration persists them
+under the account. Account and photo deletion are a separate pending flow;
+this API does not claim to delete account data.
+
 ## Next milestone
 
 Connect the mobile client to these local API routes and replace the demo
