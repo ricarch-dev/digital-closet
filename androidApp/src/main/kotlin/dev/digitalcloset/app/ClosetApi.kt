@@ -88,7 +88,9 @@ internal class ClosetApi(private val baseUrl: String) {
         val url = URL(raw)
         require(url.userInfo == null && url.ref == null &&
             (url.protocol == "https" ||
-                (url.protocol == "http" && url.host in setOf("localhost", "127.0.0.1")))) {
+                (url.protocol == "http" &&
+                    (url.host in setOf("localhost", "127.0.0.1") ||
+                        (URL(baseUrl).host == "10.0.2.2" && url.host == "10.0.2.2"))))) {
             "Signed photo URL must use HTTPS"
         }
         return url

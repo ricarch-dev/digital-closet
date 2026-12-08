@@ -4,7 +4,7 @@ import android.os.Bundle
 import android.content.pm.ApplicationInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material.Text
+import dev.digitalcloset.shared.ClosetApp
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
-            setContent { Text("Connect an HTTPS API before distributing this app.") }
+            setContent { ClosetApp() }
         } else {
             val api = ClosetApi("http://10.0.2.2:8080")
             setContent { ConnectedClosetApp(api, contentResolver, executor) }

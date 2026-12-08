@@ -84,4 +84,27 @@ class ClosetApiTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun creationIsPublishedBeforeARefreshFailure() {
+        val events = mutableListOf<String>()
+        assertFailsWith<IllegalStateException> {
+            commitBeforeRefresh(
+                create = { events += "created"; "g1" },
+                publish = { events += "published:$it" },
+                refresh = { _: String -> events += "refresh"; throw IllegalStateException("offline") },
+            )
+        }
+        assertEquals(listOf("created", "published:g1", "refresh"), events)
+    }
+
+    @Test
+    fun emulatorHostIsValidOnlyForLocalDevelopmentSignedUploads() {
+        val api = ClosetApi("http://10.0.2.2:8080")
+        assertEquals("10.0.2.2", api.validateSignedUrl("http://10.0.2.2:9000/photo").host)
+        assertFailsWith<IllegalArgumentException> {
+            ClosetApi("https://api.example.test")
+                .validateSignedUrl("http://10.0.2.2:9000/photo")
+        }
+    }
 }

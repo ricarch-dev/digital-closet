@@ -1,9 +1,9 @@
 # Digital Closet — local MVP
 
 The Android debug app connects to the local API for accounts, private photo uploads,
-garments and explained outfit suggestions. The shared Compose `ClosetApp` remains an
-offline sample-data prototype for platform experiments; it is no longer the Android
-entry point. This is not a deployed service or a production-ready release build.
+garments and explained outfit suggestions. Non-debug builds retain the shared Compose
+`ClosetApp` offline sample-data prototype until an HTTPS API is configured. This is
+not a deployed service or a production-ready connected release build.
 
 ## Android
 
@@ -20,12 +20,13 @@ emulator's debug app connects to `http://10.0.2.2:8080`; this address refers to
 the host from the emulator, not a physical device. Cleartext traffic is allowed
 only for loopback development hosts in the debug variant. Configure the photo
 storage endpoint so the signed PUT URL is also reachable from the emulator:
-the client accepts HTTPS or HTTP loopback (localhost/127.0.0.1) signed URLs,
+the client accepts HTTPS or HTTP development-host (`10.0.2.2`) signed URLs
+when the API itself uses that emulator address, or HTTP loopback signed URLs,
 and does not send the access token to photo storage. Without configured private
 storage, photo uploads return 503 and cannot complete the journey.
 For a device or distribution, configure an HTTPS API and accessible private
-storage first; the non-debug app deliberately does not connect to a placeholder
-host. Login tokens remain only in memory; restart or session expiration requires
+storage first; the non-debug app deliberately remains the offline prototype.
+Login tokens remain only in memory; restart or session expiration requires
 signing in again. “Leave this device” clears local state, not the server-side
 refresh-token session. A live device/storage end-to-end check is still pending.
 

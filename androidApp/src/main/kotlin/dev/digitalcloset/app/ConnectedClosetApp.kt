@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.digitalcloset.contracts.GarmentResponse
 import dev.digitalcloset.contracts.GenerateOutfitsResponse
+import dev.digitalcloset.contracts.SessionResponse
 import java.util.concurrent.ExecutorService
 
 /** The connected MVP never falls back to sample data on an API or storage failure. */
@@ -80,14 +81,20 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                         val user = email.trim()
                         val secret = password
                         run {
-                            val session = api.register(user, secret)
-                            val owned = api.garments(session.accessToken)
-                            main.post {
-                                garments = owned
-                                token = session.accessToken
-                                password = ""
-                                message = "Account created."
-                            }
+                            commitBeforeRefresh(
+                                create = { api.register(user, secret) },
+                                publish = { session: SessionResponse ->
+                                    main.post {
+                                        token = session.accessToken
+                                        password = ""
+                                        message = "Account created. Refreshing closet..."
+                                    }
+                                },
+                                refresh = { session: SessionResponse ->
+                                    val owned = api.garments(session.accessToken)
+                                    main.post { garments = owned; message = "Account created." }
+                                },
+                            )
                         }
                     }) { Text("Create account") }
                 OutlinedButton(enabled = !busy && email.isNotBlank() && password.isNotBlank(),
@@ -95,14 +102,20 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                         val user = email.trim()
                         val secret = password
                         run {
-                            val session = api.login(user, secret)
-                            val owned = api.garments(session.accessToken)
-                            main.post {
-                                garments = owned
-                                token = session.accessToken
-                                password = ""
-                                message = "Signed in."
-                            }
+                            commitBeforeRefresh(
+                                create = { api.login(user, secret) },
+                                publish = { session: SessionResponse ->
+                                    main.post {
+                                        token = session.accessToken
+                                        password = ""
+                                        message = "Signed in. Refreshing closet..."
+                                    }
+                                },
+                                refresh = { session: SessionResponse ->
+                                    val owned = api.garments(session.accessToken)
+                                    main.post { garments = owned; message = "Signed in." }
+                                },
+                            )
                         }
                     }) { Text("Sign in") }
             }
@@ -139,14 +152,21 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                     val bytes = resolver.openInputStream(selected)?.use { stream ->
                         readPhoto(stream)
                     } ?: throw IllegalArgumentException("Cannot read photo")
-                    api.addGarment(current, bytes, mime, garmentName, garmentCategory)
-                    val owned = api.garments(current)
-                    main.post {
-                        garments = owned
-                        name = ""
-                        photo = null
-                        message = "Garment added."
-                    }
+                    commitBeforeRefresh(
+                        create = { api.addGarment(current, bytes, mime, garmentName, garmentCategory) },
+                        publish = { created: GarmentResponse ->
+                            main.post {
+                                garments = garments + created
+                                name = ""
+                                photo = null
+                                message = "Garment added. Refreshing closet..."
+                            }
+                        },
+                        refresh = {
+                            val owned = api.garments(current)
+                            main.post { garments = owned; message = "Garment added." }
+                        },
+                    )
                 }
             }) { Text("Upload and add garment") }
             Button(enabled = !busy, onClick = {
@@ -183,4 +203,15 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
             }) { Text("Leave this device") }
         }
     }
+}
+
+internal fun <T> commitBeforeRefresh(
+    create: () -> T,
+    publish: (T) -> Unit,
+    refresh: (T) -> Unit,
+): T {
+    val created = create()
+    publish(created)
+    refresh(created)
+    return created
 }
