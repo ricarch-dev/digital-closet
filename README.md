@@ -1,17 +1,33 @@
-# Digital Closet — prototype
+# Digital Closet — local MVP
 
-The Android app remains an offline, in-memory **prototype**, not the connected MVP.
-It has sample garments, local garment entry, and a deterministic example outfit.
-Changes disappear when the app process is restarted. There are no accounts or
-persisted photos yet, and the app is not connected to the new API.
+The Android debug app connects to the local API for accounts, private photo uploads,
+garments and explained outfit suggestions. The shared Compose `ClosetApp` remains an
+offline sample-data prototype for platform experiments; it is no longer the Android
+entry point. This is not a deployed service or a production-ready release build.
 
 ## Android
 
-Use JDK 17+, Android SDK 36, and Gradle 9.6.0. Run `gradle :composeApp:testAndroidHostTest
-:androidApp:assembleDebug` (add `--offline` when all dependencies are cached).
+Use JDK 17+, Android SDK 36, and Gradle 9.6.0. Run `gradle :androidApp:testDebugUnitTest
+:composeApp:testAndroidHostTest :androidApp:assembleDebug` (add `--offline` when
+all dependencies are cached).
 The installable debug APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 Android Studio can open this directory as a Gradle project. A debug APK is automatically
 signed for testing; a release build requires its own signing key.
+
+Start the API on the development host with `JWT_SECRET`, `DATABASE_PATH`, and
+private `PHOTO_S3_*` storage variables set as described below. The Android
+emulator's debug app connects to `http://10.0.2.2:8080`; this address refers to
+the host from the emulator, not a physical device. Cleartext traffic is allowed
+only for loopback development hosts in the debug variant. Configure the photo
+storage endpoint so the signed PUT URL is also reachable from the emulator:
+the client accepts HTTPS or HTTP loopback (localhost/127.0.0.1) signed URLs,
+and does not send the access token to photo storage. Without configured private
+storage, photo uploads return 503 and cannot complete the journey.
+For a device or distribution, configure an HTTPS API and accessible private
+storage first; the non-debug app deliberately does not connect to a placeholder
+host. Login tokens remain only in memory; restart or session expiration requires
+signing in again. “Leave this device” clears local state, not the server-side
+refresh-token session. A live device/storage end-to-end check is still pending.
 
 ## iOS
 

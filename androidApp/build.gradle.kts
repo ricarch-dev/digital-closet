@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.androidApplication)
+    alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
 }
 
@@ -22,5 +23,12 @@ android {
 
 dependencies {
     implementation(project(":composeApp"))
+    implementation(project(":contracts"))
     implementation(libs.activity.compose)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material)
+    implementation(compose.ui)
+    testImplementation(kotlin("test-junit"))
 }

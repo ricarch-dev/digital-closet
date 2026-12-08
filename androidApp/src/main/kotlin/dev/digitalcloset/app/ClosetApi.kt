@@ -1,0 +1,124 @@
+package dev.digitalcloset.app
+
+import dev.digitalcloset.contracts.ApiError
+import dev.digitalcloset.contracts.ConfirmUploadResponse
+import dev.digitalcloset.contracts.CreateGarmentRequest
+import dev.digitalcloset.contracts.GarmentResponse
+import dev.digitalcloset.contracts.GenerateOutfitsRequest
+import dev.digitalcloset.contracts.GenerateOutfitsResponse
+import dev.digitalcloset.contracts.LoginRequest
+import dev.digitalcloset.contracts.RegisterRequest
+import dev.digitalcloset.contracts.RequestUploadUrl
+import dev.digitalcloset.contracts.SessionResponse
+import dev.digitalcloset.contracts.UploadUrlResponse
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+
+/** Synchronous transport; callers must run this off the UI thread. Tokens stay in memory. */
+internal class ClosetApi(private val baseUrl: String) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    init {
+        val url = URL(baseUrl)
+        require(url.protocol == "https" || (url.protocol == "http" &&
+            url.host in setOf("10.0.2.2", "127.0.0.1", "localhost"))) {
+            "The API must use HTTPS outside local development"
+        }
+        require(url.userInfo == null && url.path.trimEnd('/').isEmpty() && url.query == null) {
+            "The API URL must contain only a host and optional port"
+        }
+    }
+
+    fun register(email: String, password: String): SessionResponse =
+        json.decodeFromString(request("POST", "/api/v1/auth/register",
+            json.encodeToString(RegisterRequest(email, password))))
+
+    fun login(email: String, password: String): SessionResponse =
+        json.decodeFromString(request("POST", "/api/v1/auth/login",
+            json.encodeToString(LoginRequest(email, password))))
+
+    fun garments(token: String): List<GarmentResponse> =
+        json.decodeFromString(request("GET", "/api/v1/garments", token = token))
+
+    fun generate(token: String): GenerateOutfitsResponse =
+        json.decodeFromString(request("POST", "/api/v1/outfits/generate",
+            json.encodeToString(GenerateOutfitsRequest()), token))
+
+    fun addGarment(
+        token: String, image: ByteArray, contentType: String, name: String, category: String,
+    ): GarmentResponse {
+        require(image.isNotEmpty() && image.size <= 10_485_760) { "Choose an image under 10 MB" }
+        require(contentType in setOf("image/jpeg", "image/png", "image/webp")) { "Unsupported image type" }
+        val upload: UploadUrlResponse = json.decodeFromString(
+            request("POST", "/api/v1/media/upload-url",
+                json.encodeToString(RequestUploadUrl(contentType, image.size.toLong())), token))
+        val signedUrl = validateSignedUrl(upload.url)
+        val signed = (signedUrl.openConnection() as HttpURLConnection)
+        try {
+            signed.requestMethod = "PUT"
+            signed.instanceFollowRedirects = false
+            signed.connectTimeout = 10_000
+            signed.readTimeout = 20_000
+            signed.doOutput = true
+            upload.headers.forEach { (key, value) ->
+                require(key.lowercase() !in setOf("authorization", "host", "cookie")) {
+                    "Unsafe upload header"
+                }
+                signed.setRequestProperty(key, value)
+            }
+            signed.setFixedLengthStreamingMode(image.size)
+            signed.outputStream.use { it.write(image) }
+            if (signed.responseCode !in 200..299) throw IllegalStateException("Photo upload failed")
+        } finally {
+            signed.disconnect()
+        }
+        val confirmed: ConfirmUploadResponse = json.decodeFromString(
+            request("POST", "/api/v1/media/${upload.uploadId}/confirm", token = token))
+        return json.decodeFromString(request("POST", "/api/v1/garments",
+            json.encodeToString(CreateGarmentRequest(
+                uploadId = confirmed.uploadId, category = category, color = "unspecified",
+                tags = emptyList(), season = "all", notes = "", name = name,
+            )), token))
+    }
+
+    internal fun validateSignedUrl(raw: String): URL {
+        val url = URL(raw)
+        require(url.userInfo == null && url.ref == null &&
+            (url.protocol == "https" ||
+                (url.protocol == "http" && url.host in setOf("localhost", "127.0.0.1")))) {
+            "Signed photo URL must use HTTPS"
+        }
+        return url
+    }
+
+    private fun request(method: String, path: String, body: String? = null, token: String? = null): String {
+        val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = method
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 20_000
+            connection.setRequestProperty("Accept", "application/json")
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val status = connection.responseCode
+            val response = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val message = runCatching { json.decodeFromString<ApiError>(response).message }
+                    .getOrDefault("Request failed")
+                throw IllegalStateException("$message ($status)")
+            }
+            return response
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
