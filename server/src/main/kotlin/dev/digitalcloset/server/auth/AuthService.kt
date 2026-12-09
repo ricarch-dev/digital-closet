@@ -23,7 +23,8 @@ internal class AuthService(
         val passwordHash = passwordHasher.hash(password)
         val userId = store.createAccount(normalizedEmail, passwordHash)
             ?: return RegistrationResult.DuplicateEmail
-        return RegistrationResult.Created(createSession(userId))
+        return createSession(userId)?.let(RegistrationResult::Created)
+            ?: RegistrationResult.Invalid
     }
 
     fun login(email: String, password: String): SessionResponse? {
@@ -57,15 +58,16 @@ internal class AuthService(
         }
     }
 
-    private fun createSession(userId: String): SessionResponse {
+    private fun createSession(userId: String): SessionResponse? {
         val currentTime = now()
         val refreshToken = newRefreshToken()
-        store.saveRefreshToken(
+        val saved = store.saveRefreshToken(
             userId = userId,
             tokenHash = hashToken(refreshToken),
             now = currentTime.toEpochMilli(),
             expiresAt = currentTime.plus(REFRESH_TOKEN_LIFETIME).toEpochMilli(),
         )
+        if (!saved) return null
         return SessionResponse(
             accessToken = settings.createAccessToken(userId, currentTime),
             refreshToken = refreshToken,

@@ -38,11 +38,17 @@ internal class GarmentStore(private val database: Database) {
         byteSize: Long,
         expiresAt: Long,
         presign: (String) -> SignedUpload,
-    ): Pair<UploadRecord, SignedUpload> {
+    ): Pair<UploadRecord, SignedUpload>? {
         val id = UUID.randomUUID().toString()
         val key = "photos/$ownerId/${UUID.randomUUID()}"
-        val signed = presign(key)
-        transaction(database) {
+        return transaction(database) {
+            // Serialize URL issuance with account deletion. The URL is not
+            // returned until its upload record has committed.
+            val active = Users.update({
+                (Users.id eq ownerId) and (Users.status eq "active")
+            }) { it[Users.status] = "active" }
+            if (active != 1) return@transaction null
+            val signed = presign(key)
             MediaUploads.insert {
                 it[MediaUploads.id] = id
                 it[MediaUploads.ownerId] = ownerId
@@ -53,8 +59,8 @@ internal class GarmentStore(private val database: Database) {
                 it[MediaUploads.expiresAt] = expiresAt
                 it[createdAt] = System.currentTimeMillis()
             }
+            UploadRecord(id, key, contentType, byteSize, "pending", expiresAt) to signed
         }
-        return UploadRecord(id, key, contentType, byteSize, "pending", expiresAt) to signed
     }
 
     fun upload(ownerId: String, id: String): UploadRecord? = transaction(database) {
@@ -218,7 +224,7 @@ internal class GarmentStore(private val database: Database) {
     )
 }
 
-private object MediaUploads : Table("media_uploads") {
+internal object MediaUploads : Table("media_uploads") {
     val id = varchar("id", 36)
     val ownerId = varchar("owner_id", 36)
     val objectKey = text("object_key")
@@ -231,7 +237,7 @@ private object MediaUploads : Table("media_uploads") {
     override val primaryKey = PrimaryKey(id)
 }
 
-private object Garments : Table("garments") {
+internal object Garments : Table("garments") {
     val id = varchar("id", 36)
     val ownerId = varchar("owner_id", 36)
     val photoUploadId = varchar("photo_upload_id", 36)

@@ -160,8 +160,23 @@ The authenticated `/api/v1/wishlist-items` routes use the caller's account:
 `piece` and a `reason`; `PATCH /{id}` updates the reason or status (`pending`,
 `added`, `discarded`); and `DELETE /{id}` removes an idea. Other accounts
 cannot read or edit these records. The V5 SQLite migration persists them
-under the account. Account and photo deletion are a separate pending flow;
-this API does not claim to delete account data.
+under the account.
+
+### Account and photo deletion (local API)
+
+`DELETE /api/v1/account` requires the caller's bearer token and
+`{"password":"..."}` for password re-verification. It returns
+`202 {"status":"pending"}` and does not accept an owner ID. The account is
+marked as deleting before the response: existing access tokens, login, refresh,
+and new signed-upload requests are rejected immediately.
+
+The V6 SQLite migration durably records pending deletion requests. The server
+waits for the maximum signed photo URL lifetime plus a one-minute clock-skew
+margin, then deletes every private object listed in `media_uploads`, including
+unattached uploads. It retries failed object cleanup every 30 seconds and on
+server startup. Account data is purged in an FK-safe transaction only after all
+object deletions succeed; storage errors leave the request and account data
+pending for retry.
 
 ## Next milestone
 

@@ -1,11 +1,14 @@
 package dev.digitalcloset.server.media
 
+import java.time.Duration
+
 internal data class SignedUpload(val url: String, val headers: Map<String, String>)
 
 internal data class PhotoMetadata(val contentType: String, val byteSize: Long)
 
 internal interface PrivatePhotoStore {
     val configured: Boolean get() = true
+    val signedUrlLifetime: Duration get() = Duration.ofMinutes(5)
     fun presignUpload(key: String, contentType: String, byteSize: Long): SignedUpload
     fun metadata(key: String): PhotoMetadata?
     fun presignRead(key: String): String

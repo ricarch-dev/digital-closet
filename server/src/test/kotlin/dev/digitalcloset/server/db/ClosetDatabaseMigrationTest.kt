@@ -16,7 +16,7 @@ class ClosetDatabaseMigrationTest {
     lateinit var directory: Path
 
     @Test
-    fun v5PreservesPopulatedV4DataAndCascadesWishlistForOnlyDeletedOwner() {
+    fun v6PreservesPopulatedV4DataAndCascadesOwnerDeletionRequests() {
         val path = directory.resolve("v4-wishlist-upgrade.sqlite")
         val url = "jdbc:sqlite:$path"
         DriverManager.getConnection(url).use { connection ->
@@ -79,15 +79,18 @@ class ClosetDatabaseMigrationTest {
             rows("SELECT * FROM schema_migrations WHERE version < 5 ORDER BY version"),
         )
         assertEquals(
-            listOf("1", "2", "3", "4", "5"),
+            listOf("1", "2", "3", "4", "5", "6"),
             rows("SELECT version FROM schema_migrations ORDER BY version").map { it[0] },
         )
+        assertEquals(emptyList(), rows("SELECT * FROM account_deletion_requests"))
         val migrated = Files.readAllBytes(path)
         ClosetDatabase.open(path.toString())
         assertContentEquals(migrated, Files.readAllBytes(path))
         DriverManager.getConnection(url).use { connection ->
             connection.createStatement().use { statement ->
                 statement.execute("PRAGMA foreign_keys=ON")
+                statement.executeUpdate("UPDATE users SET status='deleting' WHERE id='b'")
+                statement.executeUpdate("INSERT INTO account_deletion_requests VALUES ('b',123,456,0)")
                 for (owner in listOf("a", "b")) {
                     statement.executeUpdate(
                         "INSERT INTO wishlist_items VALUES ('$owner','$owner','top',NULL,'More outfits','pending',123,123)",
@@ -97,6 +100,15 @@ class ClosetDatabaseMigrationTest {
             }
         }
         assertEquals(listOf(listOf("b", "b")), rows("SELECT id,owner_id FROM wishlist_items"))
+        assertEquals(listOf(listOf("b")), rows("SELECT owner_id FROM account_deletion_requests"))
+        DriverManager.getConnection(url).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("PRAGMA foreign_keys=ON")
+                statement.executeUpdate("DELETE FROM users WHERE id='b'")
+            }
+        }
+        assertEquals(emptyList(), rows("SELECT owner_id FROM account_deletion_requests"))
+        assertEquals(emptyList(), rows("PRAGMA foreign_key_check"))
         assertEquals(emptyList(), rows("PRAGMA foreign_key_check"))
     }
 
@@ -169,7 +181,7 @@ class ClosetDatabaseMigrationTest {
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT version FROM schema_migrations ORDER BY version").use { rows ->
                     val versions = buildList { while (rows.next()) add(rows.getInt(1)) }
-                    assertEquals(listOf(1, 2, 3, 4, 5), versions)
+                    assertEquals(listOf(1, 2, 3, 4, 5, 6), versions)
                 }
                 statement.executeQuery(
                     "SELECT normalized_email FROM users WHERE id = 'existing'",
