@@ -380,6 +380,52 @@ class AccountDeletionTest {
         }
     }
 
+    @Test
+    fun stalledStartupCleanupDoesNotDelayHealthRoute() = testApplication {
+        val databasePath = temporaryDirectory.resolve("startup-cleanup.sqlite").toString()
+        val database = ClosetDatabase.open(databasePath)
+        val auth = AuthStore(database.exposedDatabase)
+        val userId = checkNotNull(auth.createAccount("startup@example.com", PasswordHasher().hash(PASSWORD)))
+        checkNotNull(
+            GarmentStore(database.exposedDatabase).createUpload(
+                userId, "image/jpeg", 128, System.currentTimeMillis() + Duration.ofMinutes(5).toMillis(),
+            ) { SignedUpload("https://storage.invalid/$it", emptyMap()) },
+        )
+        val clock = MutableClock(System.currentTimeMillis())
+        val enteredDelete = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        val photos = FakePrivatePhotoStore().apply {
+            beforeDelete = {
+                enteredDelete.countDown()
+                check(releaseDelete.await(5, TimeUnit.SECONDS))
+            }
+        }
+        val deletion = AccountDeletionService(
+            auth, AccountDeletionStore(database.exposedDatabase), photos, clock::now,
+        )
+        assertEquals(AccountDeletionResult.Accepted, deletion.requestDeletion(userId, PASSWORD))
+        clock.millis += photos.signedUrlLifetime.toMillis() + CLOCK_SKEW_GRACE.toMillis()
+        application {
+            module(settings(databasePath), database, photos, PhotoUploadPolicy(), deletion, startDeletionWorker = true)
+        }
+        try {
+            val startedAt = System.nanoTime()
+            assertEquals(HttpStatusCode.OK, client.get("/health").status)
+            assertTrue(System.nanoTime() - startedAt < TimeUnit.SECONDS.toNanos(4))
+            assertTrue(enteredDelete.await(5, TimeUnit.SECONDS))
+            assertEquals(1, scalar(databasePath, "SELECT COUNT(*) FROM users WHERE id = '$userId'"))
+        } finally {
+            releaseDelete.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (scalar(databasePath, "SELECT COUNT(*) FROM account_deletion_requests") != 0L &&
+                System.nanoTime() < deadline
+            ) {
+                Thread.sleep(10)
+            }
+            assertEquals(0L, scalar(databasePath, "SELECT COUNT(*) FROM account_deletion_requests"))
+        }
+    }
+
     private fun Application.installDeletionModule(
         databasePath: String,
         photos: FakePrivatePhotoStore,

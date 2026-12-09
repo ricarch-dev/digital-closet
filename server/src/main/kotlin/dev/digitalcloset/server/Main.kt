@@ -144,18 +144,20 @@ internal fun Application.module(
             wishlistRoutes(wishlist)
         }
     }
-    deletions.retryPending()
     if (startDeletionWorker) {
         val worker = Executors.newSingleThreadScheduledExecutor { task ->
             Thread(task, "account-deletion-retry").apply { isDaemon = true }
         }
         worker.scheduleWithFixedDelay(
             deletions::retryPending,
-            DELETION_RETRY_INTERVAL_SECONDS,
+            0,
             DELETION_RETRY_INTERVAL_SECONDS,
             TimeUnit.SECONDS,
         )
         monitor.subscribe(ApplicationStopped) { worker.shutdownNow() }
+    } else {
+        // Isolated tests drive retries explicitly without a background executor.
+        deletions.retryPending()
     }
 }
 
