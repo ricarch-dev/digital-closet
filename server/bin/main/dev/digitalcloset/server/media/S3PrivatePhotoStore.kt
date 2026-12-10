@@ -60,6 +60,7 @@ internal data class S3PhotoConfig(
 
 internal class S3PrivatePhotoStore(config: S3PhotoConfig) : PrivatePhotoStore, AutoCloseable {
     private val bucket = config.bucket
+    override val signedUrlLifetime: Duration = URL_LIFETIME
     private val credentials = StaticCredentialsProvider.create(
         AwsBasicCredentials.create(config.accessKey, config.secretKey),
     )

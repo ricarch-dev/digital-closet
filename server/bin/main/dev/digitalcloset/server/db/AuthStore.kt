@@ -49,25 +49,37 @@ internal class AuthStore(private val database: Database) {
                 userId
             }
         } catch (failure: Exception) {
-            if (findAccount(email) != null) null else throw failure
+            if (emailExists(email)) null else throw failure
         }
 
     fun findAccount(email: String): AccountRecord? = transaction(database) {
-        Users.selectAll().where { Users.normalizedEmail eq email }.singleOrNull()?.let { row ->
-            AccountRecord(
-                id = row[Users.id],
-                normalizedEmail = row[Users.normalizedEmail],
-                passwordHash = PasswordHash(
-                    value = row[Users.passwordHash],
-                    salt = row[Users.passwordSalt],
-                    iterations = row[Users.passwordIterations],
-                ),
-            )
-        }
+        Users.selectAll()
+            .where { (Users.normalizedEmail eq email) and (Users.status eq ACTIVE_STATUS) }
+            .singleOrNull()
+            ?.let(::toAccount)
     }
 
-    fun saveRefreshToken(userId: String, tokenHash: String, now: Long, expiresAt: Long) {
+    fun findActiveAccount(userId: String): AccountRecord? = transaction(database) {
+        Users.selectAll()
+            .where { (Users.id eq userId) and (Users.status eq ACTIVE_STATUS) }
+            .singleOrNull()
+            ?.let(::toAccount)
+    }
+
+    fun isAccountActive(userId: String): Boolean = transaction(database) {
+        Users.selectAll()
+            .where { (Users.id eq userId) and (Users.status eq ACTIVE_STATUS) }
+            .any()
+    }
+
+    fun saveRefreshToken(userId: String, tokenHash: String, now: Long, expiresAt: Long): Boolean =
         transaction(database) {
+            // Acquire SQLite's write lock and re-check account state in the same
+            // transaction as issuing a session token.
+            val active = Users.update({
+                (Users.id eq userId) and (Users.status eq ACTIVE_STATUS)
+            }) { it[Users.status] = ACTIVE_STATUS }
+            if (active != 1) return@transaction false
             RefreshTokens.insert {
                 it[id] = UUID.randomUUID().toString()
                 it[RefreshTokens.userId] = userId
@@ -76,8 +88,8 @@ internal class AuthStore(private val database: Database) {
                 it[RefreshTokens.expiresAt] = expiresAt
                 it[revokedAt] = null
             }
+            true
         }
-    }
 
     fun rotateRefreshToken(
         oldTokenHash: String,
@@ -89,6 +101,11 @@ internal class AuthStore(private val database: Database) {
             .where { RefreshTokens.tokenHash eq oldTokenHash }
             .singleOrNull()
             ?: return@transaction null
+        val userId = oldToken[RefreshTokens.userId]
+        val active = Users.update({
+            (Users.id eq userId) and (Users.status eq ACTIVE_STATUS)
+        }) { it[Users.status] = ACTIVE_STATUS }
+        if (active != 1) return@transaction null
         if (oldToken[RefreshTokens.revokedAt] != null ||
             oldToken[RefreshTokens.expiresAt] <= now
         ) {
@@ -104,13 +121,13 @@ internal class AuthStore(private val database: Database) {
         if (revoked != 1) return@transaction null
         RefreshTokens.insert {
             it[id] = UUID.randomUUID().toString()
-            it[RefreshTokens.userId] = oldToken[RefreshTokens.userId]
+            it[RefreshTokens.userId] = userId
             it[RefreshTokens.tokenHash] = newTokenHash
             it[createdAt] = now
             it[RefreshTokens.expiresAt] = newExpiresAt
             it[revokedAt] = null
         }
-        oldToken[RefreshTokens.userId]
+        userId
     }
 
     fun revokeRefreshToken(tokenHash: String, now: Long) {
@@ -155,9 +172,27 @@ internal class AuthStore(private val database: Database) {
     private fun encode(values: List<String>): String = Json.encodeToString(values)
 
     private fun decode(values: String): List<String> = Json.decodeFromString(values)
+
+    private fun emailExists(email: String): Boolean = transaction(database) {
+        Users.selectAll().where { Users.normalizedEmail eq email }.any()
+    }
+
+    private fun toAccount(row: org.jetbrains.exposed.v1.core.ResultRow) = AccountRecord(
+        id = row[Users.id],
+        normalizedEmail = row[Users.normalizedEmail],
+        passwordHash = PasswordHash(
+            value = row[Users.passwordHash],
+            salt = row[Users.passwordSalt],
+            iterations = row[Users.passwordIterations],
+        ),
+    )
+
+    private companion object {
+        const val ACTIVE_STATUS = "active"
+    }
 }
 
-private object Users : Table("users") {
+internal object Users : Table("users") {
     val id = varchar("id", 36)
     val normalizedEmail = varchar("normalized_email", 320).uniqueIndex()
     val passwordHash = varchar("password_hash", 64)

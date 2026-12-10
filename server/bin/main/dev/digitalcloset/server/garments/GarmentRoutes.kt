@@ -16,7 +16,7 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
-private val categories = setOf("top", "bottom", "one_piece", "shoes", "accessory")
+private val categories = setOf("top", "bottom", "one_piece", "shoes", "accessory", "outerwear")
 private val statuses = setOf("active", "unavailable", "archived")
 
 internal fun Route.garmentRoutes(store: GarmentStore, photos: PrivatePhotoStore) {
@@ -28,7 +28,8 @@ internal fun Route.garmentRoutes(store: GarmentStore, photos: PrivatePhotoStore)
                 return@post
             }
             val request = call.receive<CreateGarmentRequest>()
-            if (!valid(request.category, request.color, request.tags, request.season, request.notes)) {
+            if (!valid(request.category, request.color, request.tags, request.season, request.notes,
+                    request.name, request.occasions, request.styles)) {
                 call.respond(HttpStatusCode.BadRequest, ApiError("invalid_garment", "Garment attributes are invalid"))
                 return@post
             }
@@ -52,6 +53,7 @@ internal fun Route.garmentRoutes(store: GarmentStore, photos: PrivatePhotoStore)
                     call.request.queryParameters["category"],
                     call.request.queryParameters["color"],
                     call.request.queryParameters["tag"],
+                    call.request.queryParameters["style"],
                 ),
             )
         }
@@ -88,6 +90,9 @@ internal fun Route.garmentRoutes(store: GarmentStore, photos: PrivatePhotoStore)
                     request.tags ?: current.garment.tags,
                     request.season ?: current.garment.season,
                     request.notes ?: current.garment.notes,
+                    request.name ?: current.garment.name,
+                    request.occasions ?: current.garment.occasions,
+                    request.styles ?: current.garment.styles,
                 ) || (request.status != null && request.status !in statuses)
             ) {
                 call.respond(HttpStatusCode.BadRequest, ApiError("invalid_garment", "Garment attributes are invalid"))
@@ -114,8 +119,12 @@ internal fun Route.garmentRoutes(store: GarmentStore, photos: PrivatePhotoStore)
     }
 }
 
-private fun valid(category: String, color: String, tags: List<String>, season: String, notes: String): Boolean =
+private fun valid(category: String, color: String, tags: List<String>, season: String, notes: String,
+                  name: String, occasions: List<String>, styles: List<String>): Boolean =
     category in categories &&
         color.isNotBlank() && color.length <= 60 &&
         tags.size <= 20 && tags.all { it.isNotBlank() && it.length <= 60 } &&
-        season.isNotBlank() && season.length <= 60 && notes.length <= 1000
+        season.isNotBlank() && season.length <= 60 && notes.length <= 1000 &&
+        name.length <= 120 &&
+        occasions.size <= 20 && occasions.all { it.isNotBlank() && it.length <= 60 } &&
+        styles.size <= 20 && styles.all { it.isNotBlank() && it.length <= 60 }
