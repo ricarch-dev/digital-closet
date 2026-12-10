@@ -7,7 +7,13 @@ import dev.digitalcloset.server.auth.profileRoutes
 import dev.digitalcloset.server.db.AuthStore
 import dev.digitalcloset.server.db.ClosetDatabase
 import dev.digitalcloset.server.db.GarmentStore
+import dev.digitalcloset.server.deletion.AccountDeletionService
+import dev.digitalcloset.server.deletion.AccountDeletionStore
+import dev.digitalcloset.server.deletion.accountDeletionRoutes
 import dev.digitalcloset.server.garments.garmentRoutes
+import dev.digitalcloset.server.db.WishlistStore
+import dev.digitalcloset.server.wishlist.wishlistRoutes
+import dev.digitalcloset.server.outfits.outfitRoutes
 import dev.digitalcloset.server.media.PrivatePhotoStore
 import dev.digitalcloset.server.media.PhotoUploadPolicy
 import dev.digitalcloset.server.media.S3PhotoConfig
@@ -23,6 +29,7 @@ import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.jwt.jwt
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.http.HttpStatusCode
@@ -34,6 +41,8 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 fun main() {
     val environment = System.getenv()
@@ -76,10 +85,19 @@ internal fun Application.module(
     database: ClosetDatabase,
     photos: PrivatePhotoStore,
     policy: PhotoUploadPolicy,
+    configuredDeletionService: AccountDeletionService? = null,
+    startDeletionWorker: Boolean = true,
 ) {
     val store = AuthStore(database.exposedDatabase)
     val sessions = AuthService(store, settings)
     val garments = GarmentStore(database.exposedDatabase)
+    val outfits = dev.digitalcloset.server.db.OutfitStore(database.exposedDatabase)
+    val wishlist = WishlistStore(database.exposedDatabase)
+    val deletions = configuredDeletionService ?: AccountDeletionService(
+        store,
+        AccountDeletionStore(database.exposedDatabase),
+        photos,
+    )
 
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = false })
@@ -99,6 +117,7 @@ internal fun Application.module(
             validate { credential ->
                 credential.payload.subject
                     ?.takeIf(String::isNotBlank)
+                    ?.takeIf(store::isAccountActive)
                     ?.let { JWTPrincipal(credential.payload) }
             }
             challenge { _, _ ->
@@ -117,9 +136,29 @@ internal fun Application.module(
         }
         authRoutes(sessions)
         authenticate("auth-jwt") {
+            accountDeletionRoutes(deletions)
             profileRoutes(store)
             mediaRoutes(garments, photos, policy)
             garmentRoutes(garments, photos)
+            outfitRoutes(garments, outfits)
+            wishlistRoutes(wishlist)
         }
     }
+    if (startDeletionWorker) {
+        val worker = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "account-deletion-retry").apply { isDaemon = true }
+        }
+        worker.scheduleWithFixedDelay(
+            deletions::retryPending,
+            0,
+            DELETION_RETRY_INTERVAL_SECONDS,
+            TimeUnit.SECONDS,
+        )
+        monitor.subscribe(ApplicationStopped) { worker.shutdownNow() }
+    } else {
+        // Isolated tests drive retries explicitly without a background executor.
+        deletions.retryPending()
+    }
 }
+
+private const val DELETION_RETRY_INTERVAL_SECONDS = 30L

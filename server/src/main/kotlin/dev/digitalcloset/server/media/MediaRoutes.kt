@@ -14,9 +14,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
-import java.time.Duration
 
-private val urlLifetime = Duration.ofMinutes(5)
 private class PhotoSigningFailure(cause: Exception) : RuntimeException(cause)
 
 internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore, policy: PhotoUploadPolicy) {
@@ -39,8 +37,8 @@ internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore, p
                 call.respond(HttpStatusCode.BadRequest, ApiError("invalid_photo", "Unsupported image type or size"))
                 return@post
             }
-            val expiresAt = System.currentTimeMillis() + urlLifetime.toMillis()
-            val (upload, signed) = try {
+            val expiresAt = System.currentTimeMillis() + photos.signedUrlLifetime.toMillis()
+            val created = try {
                 store.createUpload(ownerId, request.contentType, request.byteSize, expiresAt) { key ->
                     try {
                         photos.presignUpload(key, request.contentType, request.byteSize)
@@ -56,6 +54,11 @@ internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore, p
                 )
                 return@post
             }
+            if (created == null) {
+                call.respond(HttpStatusCode.Unauthorized, ApiError("unauthorized", "Authentication is required"))
+                return@post
+            }
+            val (upload, signed) = created
             call.respond(
                 HttpStatusCode.Created,
                 UploadUrlResponse(upload.id, signed.url, signed.headers, expiresAt),
@@ -94,7 +97,9 @@ internal fun Route.mediaRoutes(store: GarmentStore, photos: PrivatePhotoStore, p
                 return@get
             }
             val url = photos.presignRead(upload.objectKey)
-            call.respond(ReadPhotoUrlResponse(url, System.currentTimeMillis() + urlLifetime.toMillis()))
+            call.respond(
+                ReadPhotoUrlResponse(url, System.currentTimeMillis() + photos.signedUrlLifetime.toMillis()),
+            )
         }
     }
 }

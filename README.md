@@ -1,17 +1,34 @@
-# Digital Closet — prototype
+# Digital Closet — local MVP
 
-The Android app remains an offline, in-memory **prototype**, not the connected MVP.
-It has sample garments, local garment entry, and a deterministic example outfit.
-Changes disappear when the app process is restarted. There are no accounts or
-persisted photos yet, and the app is not connected to the new API.
+The Android debug app connects to the local API for accounts, private photo uploads,
+garments and explained outfit suggestions. Non-debug builds retain the shared Compose
+`ClosetApp` offline sample-data prototype until an HTTPS API is configured. This is
+not a deployed service or a production-ready connected release build.
 
 ## Android
 
-Use JDK 17+, Android SDK 36, and Gradle 9.6.0. Run `gradle :composeApp:testAndroidHostTest
-:androidApp:assembleDebug` (add `--offline` when all dependencies are cached).
+Use JDK 17+, Android SDK 36, and Gradle 9.6.0. Run `gradle :androidApp:testDebugUnitTest
+:composeApp:testAndroidHostTest :androidApp:assembleDebug` (add `--offline` when
+all dependencies are cached).
 The installable debug APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 Android Studio can open this directory as a Gradle project. A debug APK is automatically
 signed for testing; a release build requires its own signing key.
+
+Start the API on the development host with `JWT_SECRET`, `DATABASE_PATH`, and
+private `PHOTO_S3_*` storage variables set as described below. The Android
+emulator's debug app connects to `http://10.0.2.2:8080`; this address refers to
+the host from the emulator, not a physical device. Cleartext traffic is allowed
+only for loopback development hosts in the debug variant. Configure the photo
+storage endpoint so the signed PUT URL is also reachable from the emulator:
+the client accepts HTTPS or HTTP development-host (`10.0.2.2`) signed URLs
+when the API itself uses that emulator address, or HTTP loopback signed URLs,
+and does not send the access token to photo storage. Without configured private
+storage, photo uploads return 503 and cannot complete the journey.
+For a device or distribution, configure an HTTPS API and accessible private
+storage first; the non-debug app deliberately remains the offline prototype.
+Login tokens remain only in memory; restart or session expiration requires
+signing in again. “Leave this device” clears local state, not the server-side
+refresh-token session. A live device/storage end-to-end check is still pending.
 
 ## iOS
 
@@ -92,12 +109,14 @@ load `.env` files.
 - `POST /api/v1/media/{id}/confirm` verifies the object's actual size and MIME
   type. A missing or mismatched upload returns `409` without creating a garment.
 - `POST /api/v1/garments` accepts a confirmed `uploadId`, category, color, tags,
-  season and notes. The API derives ownership from the access token; clients
+  season and notes, plus optional name, occasions and styles. The `outerwear`
+  category is supported. The API derives ownership from the access token; clients
   cannot supply an owner or object key.
 - `GET /api/v1/garments` lists only the caller's garments. Optional `category`,
-  `color` and `tag` query parameters filter results. `GET /{id}`, `PATCH /{id}`
+  `color`, `tag` and `style` query parameters filter results. `GET /{id}`, `PATCH /{id}`
   and `DELETE /{id}` under `/api/v1/garments` also require ownership.
-  `PATCH` can set `status` to `active`, `unavailable` or `archived`; deletion
+  `PATCH` can edit name, occasions and styles and set `status` to `active`,
+  `unavailable` or `archived`; deletion
   removes the private object before deleting the garment record, so a storage
   failure leaves the record available for a retry.
 - `GET /api/v1/media/{id}/read-url` issues a five-minute signed GET URL only
@@ -109,6 +128,55 @@ load `.env` files.
 The V2 SQLite migration adds owner-scoped media and garment metadata without
 storing image bytes. A private bucket, backup plan and live provider are
 deployment responsibilities, not configured by these local tests.
+
+### Outfit recommendations (local API)
+
+All `/api/v1/outfits` routes require an access token and use its owner identity:
+
+- `POST /generate` accepts `{"limit":5}` (1–20) and returns ranked outfits,
+  missing items, and a brief explanation when no complete combination exists.
+- `GET /{id}` reads an outfit; `POST /{id}/replace-item` accepts
+  `{"garmentId":"...","replacementId":"..."}` and checks the replacement's
+  category, availability, and owner before updating the combination.
+- `POST /{id}/save` marks a generated outfit as saved; `GET /saved` lists saved
+  and worn outfits. `POST /{id}/feedback` accepts `{"signal":"LIKE"}`,
+  `DISLIKE`, `WORN`, or `NEVER_SUGGEST_AGAIN`; an optional `garmentId` targets a
+  piece in the outfit. No-repeat excludes the exact recorded combination, not
+  its constituent garments in other combinations.
+
+The V3 SQLite migration stores outfits, their owner-scoped garment references
+and feedback. Generation persists the returned candidates; repeated calls
+create new records. V4 adds garment name, occasions and styles, defaulting to
+empty metadata for existing garments. Requested occasion or style filters only
+match explicitly tagged garments; missing metadata does not claim a match.
+Invalid filters or limits return `400`. Deleting a garment also removes outfits containing it and their
+feedback in the garment's database transaction. The local tests do not prove
+a live photo bucket is private.
+
+### Wishlist ideas (local API)
+
+The authenticated `/api/v1/wishlist-items` routes use the caller's account:
+`GET /` lists ideas; `POST /` creates one with exactly one of `category` or
+`piece` and a `reason`; `PATCH /{id}` updates the reason or status (`pending`,
+`added`, `discarded`); and `DELETE /{id}` removes an idea. Other accounts
+cannot read or edit these records. The V5 SQLite migration persists them
+under the account.
+
+### Account and photo deletion (local API)
+
+`DELETE /api/v1/account` requires the caller's bearer token and
+`{"password":"..."}` for password re-verification. It returns
+`202 {"status":"pending"}` and does not accept an owner ID. The account is
+marked as deleting before the response: existing access tokens, login, refresh,
+and new signed-upload requests are rejected immediately.
+
+The V6 SQLite migration durably records pending deletion requests. The server
+waits for the maximum signed photo URL lifetime plus a one-minute clock-skew
+margin, then deletes every private object listed in `media_uploads`, including
+unattached uploads. It retries failed object cleanup every 30 seconds and on
+server startup. Account data is purged in an FK-safe transaction only after all
+object deletions succeed; storage errors leave the request and account data
+pending for retry.
 
 ## Next milestone
 
