@@ -9,6 +9,24 @@ import kotlin.test.assertTrue
 
 class ClosetApiTest {
     @Test
+    fun usbPhoneUsesLoopbackWhileEmulatorKeepsItsDevelopmentAddress() {
+        assertEquals("http://127.0.0.1:8080", developmentApiUrl(DevelopmentTarget.USB_PHONE))
+        assertEquals("http://10.0.2.2:8080", developmentApiUrl(DevelopmentTarget.EMULATOR))
+        ClosetApi(developmentApiUrl(DevelopmentTarget.USB_PHONE))
+        ClosetApi(developmentApiUrl(DevelopmentTarget.EMULATOR))
+    }
+
+    @Test
+    fun usbPhoneAcceptsLoopbackStorageButRejectsInsecureEmulatorAndLanStorage() {
+        val api = ClosetApi(developmentApiUrl(DevelopmentTarget.USB_PHONE))
+        assertEquals("127.0.0.1", api.validateSignedUrl("http://127.0.0.1:9000/photo").host)
+        for (url in listOf("http://10.0.2.2:9000/photo", "http://192.168.1.10:9000/photo")) {
+            val error = assertFailsWith<IllegalArgumentException> { api.validateSignedUrl(url) }
+            assertEquals("Signed photo URL must use HTTPS", error.message)
+        }
+    }
+
+    @Test
     fun connectedJourneyUsesOwnerTokenAndSignedUploadHeaders() {
         val requests = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

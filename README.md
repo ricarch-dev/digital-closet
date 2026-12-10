@@ -16,13 +16,19 @@ signed for testing; a release build requires its own signing key.
 
 Start the API on the development host with `JWT_SECRET`, `DATABASE_PATH`, and
 private `PHOTO_S3_*` storage variables set as described below. The Android
-emulator's debug app connects to `http://10.0.2.2:8080`; this address refers to
-the host from the emulator, not a physical device. Cleartext traffic is allowed
-only for loopback development hosts in the debug variant. Configure the photo
-storage endpoint so the signed PUT URL is also reachable from the emulator:
-the client accepts HTTPS or HTTP development-host (`10.0.2.2`) signed URLs
-when the API itself uses that emulator address, or HTTP loopback signed URLs,
-and does not send the access token to photo storage. Without configured private
+debug app asks whether to connect from an Android emulator or a USB-connected
+phone. The emulator uses `http://10.0.2.2:8080`. For a physical phone, enable USB
+debugging, select **USB-connected phone**, and run `adb reverse tcp:8080 tcp:8080`
+on your computer before signing in. This routes the phone's `127.0.0.1:8080` to
+the host API without exposing the API on the local network. Re-run the command
+after disconnecting the phone. If multiple devices are connected, select the
+physical device with `adb -s <device-serial> reverse tcp:8080 tcp:8080`.
+Cleartext traffic is allowed only for loopback development hosts in the debug
+variant. The signed photo URL must also be reachable from the chosen device:
+for a local storage endpoint at `127.0.0.1:9000`, run
+`adb reverse tcp:9000 tcp:9000` on a USB phone. The client accepts HTTPS
+or HTTP loopback signed URLs (and `10.0.2.2` for an emulator API), and does
+not send the access token to photo storage. Without configured private
 storage, photo uploads return 503 and cannot complete the journey.
 For a device or distribution, configure an HTTPS API and accessible private
 storage first; the non-debug app deliberately remains the offline prototype.
