@@ -37,6 +37,7 @@ internal fun developmentApiUrl(target: DevelopmentTarget): String = when (target
 
 class MainActivity : ComponentActivity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val photoExecutor = Executors.newFixedThreadPool(2)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
                         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
                             ClosetApp()
                         } else {
-                            DevelopmentApp(executor)
+                            DevelopmentApp(executor, photoExecutor)
                         }
                     }
                 }
@@ -74,12 +75,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         executor.shutdownNow()
+        photoExecutor.shutdownNow()
         super.onDestroy()
     }
 }
 
 @Composable
-private fun DevelopmentApp(executor: ExecutorService) {
+private fun DevelopmentApp(executor: ExecutorService, photoExecutor: ExecutorService) {
     val strings = LocalAppStrings.current
     val resolver = LocalContext.current.contentResolver
     var target by remember { mutableStateOf<DevelopmentTarget?>(null) }
@@ -99,6 +101,6 @@ private fun DevelopmentApp(executor: ExecutorService) {
         }
     } else {
         val api = remember(target) { ClosetApi(developmentApiUrl(target!!)) }
-        ConnectedClosetApp(api, resolver, executor)
+        ConnectedClosetApp(api, resolver, executor, photoExecutor)
     }
 }

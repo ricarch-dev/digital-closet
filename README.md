@@ -55,6 +55,36 @@ Login tokens remain only in memory; restart or session expiration requires
 signing in again. “Leave this device” clears local state, not the server-side
 refresh-token session. A live device/storage end-to-end check is still pending.
 
+### Manage garments in the connected app
+
+The closet shows active garments with their private photos. Open **Edit garment**
+to change the name, category, color, season, notes, tags, occasions, styles, or
+availability. Unchanged fields are omitted from the update request. Commas separate
+newly edited tag/occasion/style entries; existing values are preserved if untouched.
+
+Use **Archive** to move a garment out of the active view. **Show archived garments**
+opens the archived view, where **Restore** returns it to active status.
+**Delete garment** opens a separate confirmation: deletion is permanent and removes
+the photo and outfits/feedback referencing that garment. The app removes the row
+only after the API confirms deletion with HTTP 204. Failed requests keep the garment
+and editing draft; successful mutations are shown before any follow-up refresh.
+
+Photos load only for visible closet rows on a separate, bounded worker pool.
+Storage downloads receive no API bearer token, follow no redirects, use no disk
+cache, and are limited to 10 MiB. Decoding samples images to at most 1024 pixels
+per edge. Failed photo loads have an explicit retry action requesting a fresh signed
+URL. Leaving the screen/session cancels the row's work and rejects stale callbacks.
+
+Garment PATCH calls use pinned OkHttp 4.12.0; existing upload/other request paths
+remain on their original transport. The newer 5.5.1 Android variant requires a
+newer compile SDK than this project's SDK 36, so it is not used.
+`GarmentManagementApiTest` exercises the real HTTP boundary on loopback;
+`GarmentDraftTest` checks minimal updates and decode bounds.
+`IndependentT8BoundaryTest` preserves the independent review's HTTP202/empty-object
+probes, and the edit boundary test checks a Spanish Unicode name using explicit UTF-8.
+On-device visual,
+confirmation/cancellation and private-provider journey checks remain separate.
+
 ### Language
 
 Both Android modes (connected debug and offline prototype) support English and

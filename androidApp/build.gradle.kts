@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":contracts"))
     implementation(libs.activity.compose)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     implementation(compose.runtime)
     implementation(compose.foundation)
     implementation(compose.material)

@@ -116,6 +116,37 @@ enum class UiText(val english: String, val spanish: String) {
     MISSING_FILTER("Add garments matching the selected occasion or style, then try again.", "Agrega prendas para la ocasión o el estilo seleccionado e inténtalo de nuevo."),
     NO_FILTER_MATCH("No complete outfit matches the selected filters. Add or update closet items and try again.", "Ningún conjunto completo coincide con los filtros. Agrega o actualiza prendas e inténtalo de nuevo."),
     MISSING_ITEMS("Add the missing closet items to make a complete outfit.", "Agrega las prendas que faltan para completar un conjunto."),
+    PHOTO_LOADING("Loading photo...", "Cargando foto..."),
+    PHOTO_UNAVAILABLE("Photo unavailable. Try loading it again.", "Foto no disponible. Intenta cargarla de nuevo."),
+    RETRY_PHOTO("Retry photo", "Volver a cargar foto"),
+    EDIT_GARMENT("Edit garment", "Editar prenda"),
+    SAVE_CHANGES("Save changes", "Guardar cambios"),
+    CANCEL("Cancel", "Cancelar"),
+    COLOR("Color name", "Nombre del color"),
+    SEASON("Season", "Temporada"),
+    NOTES("Notes", "Notas"),
+    TAGS("Tags (comma-separated)", "Etiquetas (separadas por comas)"),
+    OCCASIONS("Occasions (comma-separated)", "Ocasiones (separadas por comas)"),
+    STYLES("Styles (comma-separated)", "Estilos (separados por comas)"),
+    AVAILABLE("Available", "Disponible"),
+    UNAVAILABLE("Unavailable", "No disponible"),
+    ACTIVE("Active", "Activa"),
+    ARCHIVED("Archived", "Archivada"),
+    ARCHIVE("Archive", "Archivar"),
+    RESTORE("Restore", "Restaurar"),
+    SHOW_ARCHIVED("Show archived garments", "Ver prendas archivadas"),
+    SHOW_ACTIVE("Show active garments", "Ver prendas activas"),
+    EMPTY_CLOSET("No garments here yet.", "Aún no hay prendas aquí."),
+    DELETE_GARMENT("Delete garment", "Eliminar prenda"),
+    DELETE_PERMANENTLY("Delete permanently", "Eliminar definitivamente"),
+    DELETE_WARNING(
+        "This permanently deletes the garment and its photo, plus outfits and feedback that use it. This cannot be undone.",
+        "Se eliminarán definitivamente la prenda y su foto, junto con los conjuntos y comentarios asociados. Esta acción no se puede deshacer.",
+    ),
+    GARMENT_UPDATED("Garment updated.", "Prenda actualizada."),
+    GARMENT_ARCHIVED("Garment archived.", "Prenda archivada."),
+    GARMENT_RESTORED("Garment restored.", "Prenda restaurada."),
+    GARMENT_DELETED("Garment deleted.", "Prenda eliminada."),
 }
 
 class AppStrings(val language: AppLanguage) {
@@ -138,6 +169,13 @@ class AppStrings(val language: AppLanguage) {
         "outerwear", "OUTERWEAR" -> get(UiText.OUTERWEAR)
         "shoes", "SHOES" -> get(UiText.SHOES)
         "accessory", "ACCESSORY" -> get(UiText.ACCESSORY)
+        else -> code
+    }
+
+    fun garmentStatus(code: String): String = when (code) {
+        "active" -> get(UiText.ACTIVE)
+        "archived" -> get(UiText.ARCHIVED)
+        "unavailable" -> get(UiText.UNAVAILABLE)
         else -> code
     }
 
