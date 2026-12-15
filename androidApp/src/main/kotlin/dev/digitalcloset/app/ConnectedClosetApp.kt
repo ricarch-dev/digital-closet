@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,11 +27,14 @@ import androidx.compose.ui.unit.dp
 import dev.digitalcloset.contracts.GarmentResponse
 import dev.digitalcloset.contracts.GenerateOutfitsResponse
 import dev.digitalcloset.contracts.SessionResponse
+import dev.digitalcloset.shared.LocalAppStrings
+import dev.digitalcloset.shared.UiText
 import java.util.concurrent.ExecutorService
 
 /** The connected MVP never falls back to sample data on an API or storage failure. */
 @Composable
 internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, executor: ExecutorService) {
+    val strings = LocalAppStrings.current
     var token by remember { mutableStateOf<String?>(null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -41,7 +43,7 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
     var photo by remember { mutableStateOf<Uri?>(null) }
     var garments by remember { mutableStateOf<List<GarmentResponse>>(emptyList()) }
     var recommendation by remember { mutableStateOf<GenerateOutfitsResponse?>(null) }
-    var message by remember { mutableStateOf("Connect to the local API to get started.") }
+    var message by remember { mutableStateOf(UiText.CONNECT_START) }
     var busy by remember { mutableStateOf(false) }
     val main = remember { Handler(Looper.getMainLooper()) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
@@ -51,12 +53,12 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
     fun run(operation: () -> Unit) {
         if (busy) return
         busy = true
-        message = "Working..."
+        message = UiText.WORKING
         executor.execute {
             try {
                 operation()
             } catch (error: Exception) {
-                main.post { message = error.message ?: "Request failed" }
+                main.post { message = localizedFailure(error) }
             } finally {
                 main.post { busy = false }
             }
@@ -67,15 +69,15 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Digital Closet · Connected MVP")
-        Text(message)
+        Text(strings[UiText.CONNECTED_TITLE])
+        Text(strings[message])
         if (token == null) {
-            OutlinedTextField(email, { email = it }, label = { Text("Email") },
+            OutlinedTextField(email, { email = it }, label = { Text(strings[UiText.EMAIL]) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(password, { password = it }, label = { Text("Password") },
+            OutlinedTextField(password, { password = it }, label = { Text(strings[UiText.PASSWORD]) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy && email.isNotBlank() && password.isNotBlank(),
                     onClick = {
                         val user = email.trim()
@@ -87,16 +89,16 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                                     main.post {
                                         token = session.accessToken
                                         password = ""
-                                        message = "Account created. Refreshing closet..."
+                                        message = UiText.ACCOUNT_REFRESHING
                                     }
                                 },
                                 refresh = { session: SessionResponse ->
                                     val owned = api.garments(session.accessToken)
-                                    main.post { garments = owned; message = "Account created." }
+                                    main.post { garments = owned; message = UiText.ACCOUNT_CREATED }
                                 },
                             )
                         }
-                    }) { Text("Create account") }
+                    }) { Text(strings[UiText.CREATE_ACCOUNT]) }
                 OutlinedButton(enabled = !busy && email.isNotBlank() && password.isNotBlank(),
                     onClick = {
                         val user = email.trim()
@@ -108,39 +110,39 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                                     main.post {
                                         token = session.accessToken
                                         password = ""
-                                        message = "Signed in. Refreshing closet..."
+                                        message = UiText.LOGIN_REFRESHING
                                     }
                                 },
                                 refresh = { session: SessionResponse ->
                                     val owned = api.garments(session.accessToken)
-                                    main.post { garments = owned; message = "Signed in." }
+                                    main.post { garments = owned; message = UiText.SIGNED_IN }
                                 },
                             )
                         }
-                    }) { Text("Sign in") }
+                    }) { Text(strings[UiText.SIGN_IN]) }
             }
         } else {
-            Text("Your closet (${garments.size})")
+            Text(strings.closetCount(garments.size))
             garments.forEach { garment ->
-                Text("${garment.name.ifBlank { garment.category }} · ${garment.category}")
+                Text("${garment.name.ifBlank { strings.category(garment.category) }} · ${strings.category(garment.category)}")
             }
             OutlinedButton(enabled = !busy, onClick = {
                 val current = token ?: return@OutlinedButton
                 run {
                     val owned = api.garments(current)
-                    main.post { garments = owned; message = "Closet refreshed." }
+                    main.post { garments = owned; message = UiText.CLOSET_REFRESHED }
                 }
-            }) { Text("Refresh closet") }
-            OutlinedTextField(name, { name = it }, label = { Text("Garment name") },
+            }) { Text(strings[UiText.REFRESH_CLOSET]) }
+            OutlinedTextField(name, { name = it }, label = { Text(strings[UiText.GARMENT_NAME]) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Text("Category")
+            Text(strings[UiText.CATEGORY])
             listOf("top", "bottom", "one_piece", "outerwear", "shoes").forEach { option ->
                 OutlinedButton(enabled = !busy, onClick = { category = option }) {
-                    Text(if (category == option) "✓ $option" else option)
+                    Text(if (category == option) "✓ ${strings.category(option)}" else strings.category(option))
                 }
             }
             OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) {
-                Text(if (photo == null) "Choose photo" else "Photo selected · change")
+                Text(strings[if (photo == null) UiText.CHOOSE_PHOTO else UiText.CHANGE_PHOTO])
             }
             Button(enabled = !busy && name.isNotBlank() && photo != null, onClick = {
                 val current = token ?: return@Button
@@ -159,16 +161,16 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                                 garments = garments + created
                                 name = ""
                                 photo = null
-                                message = "Garment added. Refreshing closet..."
+                                message = UiText.GARMENT_REFRESHING
                             }
                         },
                         refresh = {
                             val owned = api.garments(current)
-                            main.post { garments = owned; message = "Garment added." }
+                            main.post { garments = owned; message = UiText.GARMENT_ADDED }
                         },
                     )
                 }
-            }) { Text("Upload and add garment") }
+            }) { Text(strings[UiText.UPLOAD_GARMENT]) }
             Button(enabled = !busy, onClick = {
                 val current = token ?: return@Button
                 run {
@@ -176,21 +178,21 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                     main.post {
                         recommendation = result
                         message = if (result.outfits.isEmpty()) {
-                            "No complete outfit yet. Add the missing pieces below."
-                        } else "Outfit ready."
+                            UiText.NO_OUTFIT
+                        } else UiText.OUTFIT_READY
                     }
                 }
-            }) { Text("Suggest outfit") }
+            }) { Text(strings[UiText.SUGGEST_OUTFIT]) }
             recommendation?.let { result ->
                 result.outfits.firstOrNull()?.let { outfit ->
                     Text(outfit.garmentIds.mapNotNull { id ->
                         garments.find { it.id == id }?.name?.ifBlank { id }
                     }.joinToString(" + "))
-                    Text(outfit.explanation)
+                    Text(strings.outfitExplanation(outfit.explanation))
                 }
                 if (result.outfits.isEmpty()) {
-                    Text(result.missingItems.joinToString(", ").ifBlank {
-                        result.explanation ?: "Add more garments to your closet."
+                    Text(result.missingItems.joinToString(", ") { strings.missingItem(it) }.ifBlank {
+                        result.explanation?.let { strings.outfitExplanation(it) } ?: strings[UiText.ADD_MORE]
                     })
                 }
             }
@@ -199,8 +201,8 @@ internal fun ConnectedClosetApp(api: ClosetApi, resolver: ContentResolver, execu
                 garments = emptyList()
                 recommendation = null
                 photo = null
-                message = "Signed out locally. Your session expires on the server."
-            }) { Text("Leave this device") }
+                message = UiText.SIGNED_OUT
+            }) { Text(strings[UiText.LEAVE_DEVICE]) }
         }
     }
 }
