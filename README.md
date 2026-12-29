@@ -7,12 +7,31 @@ not a deployed service or a production-ready connected release build.
 
 ## Android
 
-Use JDK 17+, Android SDK 36, and Gradle 9.6.0. Run `gradle :androidApp:testDebugUnitTest
+Use JDK 17+, Android SDK 36 with Build Tools 36.0.0, and Gradle 9.6.0.
+Build Tools 36.1.0 can coexist with 36.0.0 but does not replace the required revision.
+Run `gradle :androidApp:testDebugUnitTest
 :composeApp:testAndroidHostTest :androidApp:assembleDebug` (add `--offline` when
 all dependencies are cached).
 The installable debug APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 Android Studio can open this directory as a Gradle project. A debug APK is automatically
 signed for testing; a release build requires its own signing key.
+
+### Project-local Java on Windows
+
+The portable Temurin 17.0.21.1 toolchain is installed outside the checkout.
+In a PowerShell session, use it without changing user or machine environment settings:
+
+```powershell
+$env:JAVA_HOME = Join-Path $env:LOCALAPPDATA 'opencode\toolchains\digital-closet\temurin-17.0.21.1-2\jdk-17.0.21.1+2'
+$env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+$env:GRADLE_USER_HOME = Join-Path $env:LOCALAPPDATA 'opencode\caches\digital-closet\gradle'
+.\gradlew.bat --offline :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest :androidApp:assembleDebug
+```
+
+These settings apply only to the current shell. The first build also needs the
+Gradle distribution and public dependencies; omit `--offline` only when those
+downloads are authorized. No Java installer, registry changes, or global PATH
+changes are required. This local installation is not bundled with the app.
 
 Start the API on the development host with `JWT_SECRET`, `DATABASE_PATH`, and
 private `PHOTO_S3_*` storage variables set as described below. The Android
@@ -35,6 +54,59 @@ storage first; the non-debug app deliberately remains the offline prototype.
 Login tokens remain only in memory; restart or session expiration requires
 signing in again. “Leave this device” clears local state, not the server-side
 refresh-token session. A live device/storage end-to-end check is still pending.
+
+### Manage garments in the connected app
+
+The closet shows active garments with their private photos. Open **Edit garment**
+to change the name, category, color, season, notes, tags, occasions, styles, or
+availability. Unchanged fields are omitted from the update request. Commas separate
+newly edited tag/occasion/style entries; existing values are preserved if untouched.
+
+Use **Archive** to move a garment out of the active view. **Show archived garments**
+opens the archived view, where **Restore** returns it to active status.
+**Delete garment** opens a separate confirmation: deletion is permanent and removes
+the photo and outfits/feedback referencing that garment. The app removes the row
+only after the API confirms deletion with HTTP 204. Failed requests keep the garment
+and editing draft; successful mutations are shown before any follow-up refresh.
+
+Photos load only for visible closet rows on a separate, bounded worker pool.
+Storage downloads receive no API bearer token, follow no redirects, use no disk
+cache, and are limited to 10 MiB. Decoding samples images to at most 1024 pixels
+per edge. Failed photo loads have an explicit retry action requesting a fresh signed
+URL. Leaving the screen/session cancels the row's work and rejects stale callbacks.
+
+Garment PATCH calls use pinned OkHttp 4.12.0; existing upload/other request paths
+remain on their original transport. The newer 5.5.1 Android variant requires a
+newer compile SDK than this project's SDK 36, so it is not used.
+`GarmentManagementApiTest` exercises the real HTTP boundary on loopback;
+`GarmentDraftTest` checks minimal updates and decode bounds.
+`IndependentT8BoundaryTest` preserves the independent review's HTTP202/empty-object
+probes, and the edit boundary test checks a Spanish Unicode name using explicit UTF-8.
+On-device visual,
+confirmation/cancellation and private-provider journey checks remain separate.
+
+### Language
+
+Both Android modes (connected debug and offline prototype) support English and
+Spanish. Open **Settings → Language** to choose **System**, **English**, or
+**Español**. **System** is the initial default: Spanish device locales such as
+`es-MX` use Spanish; other device languages fall back to English. A manual choice
+overrides the device language and is saved locally across app restarts. Select
+**System** again to follow the device language.
+
+Changing the language updates labels, status/error messages, category labels,
+sample garment names, and current deterministic outfit explanations without
+clearing the current screen or entered information. User-entered garment names
+and API wire values are not translated. The language preference is device-local,
+not an account or server setting. System-owned screens such as the photo picker
+continue to follow Android's configuration.
+
+The shared `AppStrings` catalog can also be supplied by a future iOS host;
+automatic locale detection and preference storage are currently wired in the
+Android host only. Language resolution, preference reload, and catalog coverage
+tests live in `AppLanguageTest`; Android error presentation tests live in
+`LanguageSettingsTest`. Run the Android test commands above, then verify both
+languages, app restart persistence, and a return to **System** on a device.
 
 ## iOS
 
