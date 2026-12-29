@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Button
 import androidx.compose.material.Text
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
             val systemLanguage = LocalConfiguration.current.locales[0].toLanguageTag()
             val strings = AppStrings(preference.resolve(systemLanguage))
             CompositionLocalProvider(LocalAppStrings provides strings) {
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     OutlinedButton(
                         onClick = { showSettings = !showSettings },
                         modifier = Modifier.padding(horizontal = 24.dp),
